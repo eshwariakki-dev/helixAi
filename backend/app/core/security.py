@@ -1,32 +1,23 @@
-from datetime import datetime, timedelta
-from typing import Optional
+from datetime import datetime, timedelta, timezone
 
-import os
-
-from dotenv import load_dotenv
+from fastapi import Depends, HTTPException
+from fastapi.security import OAuth2PasswordBearer
 from jose import JWTError, jwt
 from passlib.context import CryptContext
 
-from fastapi import Depends, HTTPException, status
-from fastapi.security import OAuth2PasswordBearer
-
 from app.database.database import get_db
 from app.models.user import User
-
 from sqlalchemy.orm import Session
 
-load_dotenv()
+
+SECRET_KEY = "your-secret-key-change-this"
+ALGORITHM = "HS256"
+ACCESS_TOKEN_EXPIRE_MINUTES = 60
+
 
 pwd_context = CryptContext(
     schemes=["bcrypt"],
     deprecated="auto"
-)
-
-SECRET_KEY = os.getenv("SECRET_KEY")
-
-ALGORITHM = os.getenv("ALGORITHM", "HS256")
-ACCESS_TOKEN_EXPIRE_MINUTES = int(
-    os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "60")
 )
 
 oauth2_scheme = OAuth2PasswordBearer(
@@ -38,32 +29,43 @@ class Security:
 
     @staticmethod
     def hash_password(password: str) -> str:
+        password_bytes = password.encode("utf-8")[:72]
+        password = password_bytes.decode(
+            "utf-8",
+            errors="ignore"
+        )
+
         return pwd_context.hash(password)
 
     @staticmethod
     def verify_password(
-        plain_password: str,
-        hashed_password: str,
+        password: str,
+        hashed_password: str
     ) -> bool:
+
+        password_bytes = password.encode("utf-8")[:72]
+        password = password_bytes.decode(
+            "utf-8",
+            errors="ignore"
+        )
+
         return pwd_context.verify(
-            plain_password,
+            password,
             hashed_password
         )
 
     @staticmethod
-    def create_access_token(
-        data: dict,
-    ) -> str:
+    def create_access_token(data: dict):
 
         to_encode = data.copy()
 
-        expire = datetime.utcnow() + timedelta(
+        expire = datetime.now(timezone.utc) + timedelta(
             minutes=ACCESS_TOKEN_EXPIRE_MINUTES
         )
 
-        to_encode.update(
-            {"exp": expire}
-        )
+        to_encode.update({
+            "exp": expire
+        })
 
         return jwt.encode(
             to_encode,
@@ -72,7 +74,7 @@ class Security:
         )
 
     @staticmethod
-    def verify_token(token: str) -> Optional[str]:
+    def decode_access_token(token: str):
 
         try:
             payload = jwt.decode(
@@ -81,12 +83,7 @@ class Security:
                 algorithms=[ALGORITHM]
             )
 
-            email = payload.get("sub")
-
-            if email is None:
-                return None
-
-            return email
+            return payload
 
         except JWTError:
             return None
@@ -94,19 +91,25 @@ class Security:
 
 def get_current_user(
     token: str = Depends(oauth2_scheme),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db)
 ):
+    credentials_exception = HTTPException(
+        status_code=401,
+        detail="Could not validate credentials",
+        headers={
+            "WWW-Authenticate": "Bearer"
+        }
+    )
 
-    email = Security.verify_token(token)
+    payload = Security.decode_access_token(token)
+
+    if payload is None:
+        raise credentials_exception
+
+    email = payload.get("sub")
 
     if email is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid or expired token",
-            headers={
-                "WWW-Authenticate": "Bearer"
-            },
-        )
+        raise credentials_exception
 
     user = (
         db.query(User)
@@ -115,27 +118,21 @@ def get_current_user(
     )
 
     if user is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="User not found",
-        )
+        raise credentials_exception
 
     return user
 
-from typing import List
 
-
-def require_roles(allowed_roles: List[str]):
+def require_roles(*allowed_roles):
 
     def role_checker(
         current_user: User = Depends(get_current_user)
     ):
 
         if current_user.role not in allowed_roles:
-
             raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="You do not have permission to perform this action."
+                status_code=403,
+                detail="You do not have permission to perform this action"
             )
 
         return current_user
