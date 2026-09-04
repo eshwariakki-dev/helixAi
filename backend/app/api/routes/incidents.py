@@ -2,8 +2,6 @@ from fastapi import File, Form, UploadFile
 import os
 from uuid import uuid4
 
-
-
 from fastapi import (
     APIRouter,
     Depends,
@@ -27,12 +25,15 @@ from app.schemas.status import StatusUpdate
 from app.services.incident_service import IncidentService
 
 from app.schemas.incident import IncidentResponse
+
+
 router = APIRouter(
     prefix="/incidents",
     tags=["Incidents"]
 )
 
-@router.post("/", response_model=IncidentAnalysisResponse)
+
+@router.post("", response_model=IncidentAnalysisResponse)
 def create_incident(
     incident: IncidentCreate,
     db: Session = Depends(get_db),
@@ -43,7 +44,7 @@ def create_incident(
     )
 
 
-@router.get("/")
+@router.get("")
 def get_all_incidents(
     sector: str | None = Query(None),
     severity: str | None = Query(None),
@@ -104,11 +105,11 @@ def update_incident_status(
             )
 
         return {
-    "message": "Incident status updated successfully",
-    "incident": IncidentResponse.model_validate(
-        incident
-    ).model_dump(),
-}
+            "message": "Incident status updated successfully",
+            "incident": IncidentResponse.model_validate(
+                incident
+            ).model_dump(),
+        }
 
     except ValueError as e:
 
