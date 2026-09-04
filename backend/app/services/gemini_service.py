@@ -17,7 +17,7 @@ class GeminiService:
 
         genai.configure(api_key=api_key)
 
-        self.model = genai.GenerativeModel("gemini-2.5-flash")
+        self.model = genai.GenerativeModel("gemini-3.6-flash")
 
     def generate(self, prompt: str) -> str:
         response = self.model.generate_content(prompt)
